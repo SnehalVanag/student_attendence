@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+       <style>
+    * {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: "Poppins", sans-serif;
+}
+
+body {
+  background-color: #f5f6fa;
+}
+
+.container {
+  display: flex;
+}
+
+/* Sidebar Styling */
+.sidebar {
+  width: 230px;
+  background: linear-gradient(180deg, #ce4e9d, #812852);
+  color: white;
+  height: 100vh;
+  padding: 20px 0;
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+.logo {
+  text-align: center;
+  font-size: 24px;
+  font-weight: bold;
+  margin-bottom: 30px;
+}
+
+.menu {
+  list-style: none;
+  padding-left: 0;
+}
+
+.menu li {
+  margin: 10px 0;
+}
+
+.menu li a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-decoration: none;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 8px;
+  transition: 0.3s;
+}
+
+.menu li a i {
+  margin-right: 10px;
+}
+
+.menu li a:hover,
+.menu li.active a {
+  background-color: #d12d2d;
+}
+
+/* Dropdown (submenu) */
+.submenu {
+  list-style: none;
+  display: none;
+  flex-direction: column;
+  margin-left: 20px;
+  background-color: #800000;
+  border-radius: 8px;
+  margin-top: 5px;
+}
+
+.submenu li a {
+  padding: 8px 20px;
+  font-size: 14px;
+  color: #f1f1f1;
+}
+
+.submenu li a:hover {
+  background-color: #d12d2d;
+}
+
+.submenu.show {
+  display: flex;
+}
+
+/* Arrow rotation animation */
+.arrow {
+  transition: transform 0.3s ease;
+}
+.arrow.rotate {
+  transform: rotate(180deg);
+}
+
+/* Main Content */
+.main-content {
+  margin-left: 250px;
+  padding: 20px;
+  width: calc(100% - 250px);
+}
+
+.main-content h1 {
+  font-size: 28px;
+  color: #b30000;
+  margin-bottom: 10px;
+}
+
+   </style>
+</head>
+<body>
+    <h1>Teacher Dashboard</h1>
+      <div class="container">
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <h2 class="logo">ATNDM</h2>
+      <ul class="menu">
+        <!-- Student Dropdown -->
+        <li class="dropdown">
+          <a href="#" class="dropdown-btn">
+            <i class="fa-solid fa-store"></i>Attendence
+            <i class="fa-solid fa-caret-down arrow"></i>
+          </a>
+            <ul class="submenu">
+            <li><a href="/teacher/mark-attendance/" data-ajax="true" data-url="/teacher/mark-attendance/">Mark Attendence</a></li>
+            <li><a href="/teacher/view-attendance/" data-ajax="true" data-url="/teacher/view-attendance/">View Attendence</a></li>
+
+          </ul>
+        </li>
+
+
+
+          <!-- Logout -->
+        <li class="dropdown">
+          <li><a href="/" class="dropdown-btn"> <i class="fa-solid fa-store"></i>Logout</a></li>
+        </li>
+      </ul>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+      {% if main_fragment %}
+        {% include main_fragment %}
+      {% else %}
+        <h1>Teacher Dashboard</h1>
+        <p>Welcome to the admin panel!</p>
+      {% endif %}
+    </div>
+  </div>
+    <script>
+    // Dropdown Toggle Script
+    document.querySelectorAll(".dropdown-btn").forEach((btn) => {
+      btn.addEventListener("click", function (e) {
+        e.preventDefault();
+        const submenu = this.nextElementSibling;
+        submenu.classList.toggle("show");
+        this.querySelector(".arrow").classList.toggle("rotate");
+      });
+    });
+
+    // Delegated Ajax load into .main-content for any element with data-ajax="true"
+    document.addEventListener('click', function (e) {
+      const target = e.target.closest('[data-ajax="true"]');
+      // If the element requests a POST method (e.g., delete link), handle separately
+      const postTarget = e.target.closest('[data-method="post"]');
+      if (postTarget) {
+        e.preventDefault();
+        const url = postTarget.getAttribute('data-url');
+        if (!url) return;
+        // send POST with CSRF
+        const csrftoken = (document.cookie.match('(^|;)\\s*' + 'csrftoken' + '\\s*=\\s*([^;]+)') || [])[2];
+        fetch(url, { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrftoken }, credentials: 'same-origin' })
+          .then(r => r.json())
+          .then(data => {
+            if (data && data.redirect) window.location.href = data.redirect;
+            else window.location.reload();
+          }).catch(console.error);
+        return;
+      }
+      if (!target) return;
+      e.preventDefault();
+      const url = target.getAttribute('data-url') || target.href;
+      const main = document.querySelector('.main-content');
+      if (!url || !main) return;
+
+      // Show a simple loading state
+      const previous = main.innerHTML;
+      main.innerHTML = '<p>Loading...</p>';
+
+      fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+        .then((resp) => {
+          if (!resp.ok) throw new Error('Network response was not ok');
+          return resp.text();
+        })
+        .then((html) => {
+          // Replace main-content with fetched HTML
+          main.innerHTML = html;
+          // After injecting, attach AJAX form handler if present
+          attachAjaxFormHandlers();
+          // Attach attendance fragment handlers (bulk/save) if present
+          try { attachAttendanceHandlers(); } catch (err) { console.error('attachAttendanceHandlers failed', err); }
+          // Attach view-attendance handlers (search/clear) if present
+          try { attachViewAttendanceHandlers(); } catch (err) { console.error('attachViewAttendanceHandlers failed', err); }
+        })
+        .catch((err) => {
+          console.error('Failed to load fragment', err);
+          main.innerHTML = previous; // rollback
+          alert('Could not load the page. Try again.');
+        });
+    });
+
+    // Helper to read CSRF token from injected form
+    function getCsrfToken() {
+      const tokenInput = document.querySelector('input[name="csrfmiddlewaretoken"]');
+      return tokenInput ? tokenInput.value : null;
+    }
+
+    // Attach ajax submit handler to forms that should submit via AJAX
+    function attachAjaxFormHandlers() {
+      const form = document.getElementById('add-student-form');
+      if (!form) return;
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const url = form.action || '/admin/add-student/';
+        const formData = new FormData(form);
+        // include CSRF token if present
+        const csrf = getCsrfToken();
+        if (csrf && !formData.has('csrfmiddlewaretoken')) formData.append('csrfmiddlewaretoken', csrf);
+        const messages = document.getElementById('form-messages');
+        messages.innerHTML = 'Saving...';
+
+        // Helper to get CSRF cookie if present
+        function getCookie(name) {
+          const v = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+          return v ? v.pop() : null;
+        }
+
+        const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+        const csrfcookie = getCookie('csrftoken');
+        if (csrfcookie) headers['X-CSRFToken'] = csrfcookie;
+
+        fetch(url, {
+          method: 'POST',
+          headers,
+          body: formData,
+          credentials: 'same-origin'
+        })
+          .then(async (resp) => {
+            if (resp.status === 401) {
+              // Unauthenticated — tell the user and optionally redirect to login
+              messages.innerHTML = '<div style="color:red">Session expired or not authenticated — please log in and try again.</div>';
+              // Optionally redirect the top-level page to the login URL after a short delay
+              // setTimeout(()=> window.location.href = '/', 1200);
+              // Stop further processing
+              return { status: resp.status, body: { success: false, errors: { '__all__': 'Not authenticated' } } };
+            }
+
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('application/json')) {
+              const body = await resp.json();
+              return { status: resp.status, body };
+            }
+            // Non-JSON response (HTML or other) — return raw text for diagnostics
+            const text = await resp.text();
+            return { status: resp.status, body: { success: false, __raw: text } };
+          })
+          .then(({ status, body }) => {
+            if (body && body.success) {
+              messages.innerHTML = '<div style="color:green">' + (body.message || 'Saved') + '</div>';
+              // If the server asked for a redirect, follow it (this renders the page inside full admin layout)
+              if (body.redirect) {
+                window.location.href = body.redirect;
+                return;
+              }
+              form.reset();
+              return;
+            }
+
+            // If server returned raw HTML (e.g., CSRF failure, redirect to login), show helpful message and log raw content
+            if (body && body.__raw) {
+              console.error('Server returned non-JSON response for AJAX submit:', body.__raw);
+              const raw = body.__raw.toLowerCase();
+              // Heuristics to detect login page / authentication form
+              const looksLikeLogin = raw.includes('name="username"') || raw.includes('invalid username') || raw.includes('login');
+              if (looksLikeLogin) {
+                messages.innerHTML = '<div style="color:red">Session expired or not authenticated — please log in and try again.</div>';
+                // Optional: open login page in new tab or redirect the main window
+                // window.location.href = '/';
+              } else {
+                messages.innerHTML = '<div style="color:red">Server returned an HTML response. Check console/network for details.</div>';
+              }
+              return;
+            }
+
+            // show validation errors
+            let html = '';
+            if (body && body.errors) {
+              for (const [k, v] of Object.entries(body.errors)) {
+                html += '<div style="color:red">' + (k === '__all__' ? v : k + ': ' + v) + '</div>';
+              }
+            } else {
+              html = '<div style="color:red">An error occurred.</div>';
+            }
+            messages.innerHTML = html;
+          })
+          .catch((err) => {
+            console.error('Submit failed', err);
+            messages.innerHTML = '<div style="color:red">Could not submit form.</div>';
+          });
+      }, { once: false });
+    }
+
+    // Initialize handlers for the attendance fragment if present
+    function attachAttendanceHandlers() {
+      const attendanceForm = document.getElementById('attendance-form');
+      if (!attendanceForm) return;
+
+      function getCsrfTokenLocal() {
+        const el = document.querySelector('input[name="csrfmiddlewaretoken"]');
+        return el ? el.value : '';
+      }
+
+      // bulk actions
+      const bulkPresent = document.getElementById('bulk-present');
+      const bulkAbsent = document.getElementById('bulk-absent');
+      if (bulkPresent) bulkPresent.addEventListener('click', () => document.querySelectorAll('.status-select').forEach(s => s.value = 'Present'));
+      if (bulkAbsent) bulkAbsent.addEventListener('click', () => document.querySelectorAll('.status-select').forEach(s => s.value = 'Absent'));
+
+      // save handler
+      const saveBtn = document.getElementById('save-attendance');
+      if (!saveBtn) return;
+
+      saveBtn.addEventListener('click', async function () {
+        const dateEl = document.getElementById('attendance-date');
+        const date = dateEl ? dateEl.value : null;
+        const msgEl = document.getElementById('form-message');
+        if (!date) { if (msgEl) msgEl.textContent = 'Please select a date.'; return; }
+
+        const classId = (document.getElementById('class') && document.getElementById('class').value) || null;
+        const students = [];
+        document.querySelectorAll('tr[data-student-id]').forEach(row => {
+          const sid = parseInt(row.getAttribute('data-student-id'));
+          const sel = row.querySelector('.status-select');
+          const status = sel ? sel.value : 'Absent';
+          students.push({ student: sid, status: status });
+        });
+
+        const payload = { date: date, students: students };
+        if (classId) payload.class = classId;
+        if (msgEl) msgEl.textContent = 'Saving...';
+
+        try {
+          const resp = await fetch('/api/mark-attendance/', {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfTokenLocal() }, body: JSON.stringify(payload)
+          });
+          const data = await resp.json();
+          if (resp.ok && data && data.success) {
+            if (msgEl) msgEl.textContent = `Saved: ${data.saved} record(s).`;
+          } else {
+            if (msgEl) msgEl.textContent = 'Save failed: ' + (data.error || (data.errors && JSON.stringify(data.errors)) || resp.statusText);
+          }
+        } catch (err) {
+          if (msgEl) msgEl.textContent = 'Network error: ' + err.message;
+          console.error(err);
+        }
+      });
+    }
+
+    // Initialize handlers for the view-attendance fragment (search/clear)
+    function attachViewAttendanceHandlers() {
+      const btnSearch = document.getElementById('btn-search');
+      const btnClear = document.getElementById('btn-clear');
+      const msgEl = document.getElementById('msg');
+      const tbody = document.querySelector('#results tbody');
+      if (!btnSearch || !btnClear || !tbody) return;
+
+      async function fetchRows() {
+        const date = document.getElementById('f-date') ? document.getElementById('f-date').value : '';
+        const roll = document.getElementById('f-roll') ? document.getElementById('f-roll').value : '';
+        const name = document.getElementById('f-name') ? document.getElementById('f-name').value : '';
+        const params = new URLSearchParams();
+        if (date) params.set('date', date);
+        if (roll) params.set('roll', roll);
+        if (name) params.set('name', name);
+        const url = '/api/view-attendance/?' + params.toString();
+        try {
+          const resp = await fetch(url, { credentials: 'same-origin' });
+          const data = await resp.json();
+          tbody.innerHTML = '';
+          if (data && data.success) {
+            if (!data.rows || data.rows.length === 0) {
+              if (msgEl) msgEl.textContent = 'No records found.';
+            } else {
+              if (msgEl) msgEl.textContent = '';
+              data.rows.forEach(r => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td>${r.date}</td><td>${r.student_id}</td><td>${r.roll_no}</td><td>${r.student_name}</td><td>${r.status}</td>`;
+                tbody.appendChild(tr);
+              });
+            }
+          } else {
+            if (msgEl) msgEl.textContent = 'Error: ' + (data.error || 'Unknown');
+          }
+        } catch (err) {
+          if (msgEl) msgEl.textContent = 'Fetch error: ' + err.message;
+        }
+      }
+
+      btnSearch.addEventListener('click', fetchRows);
+      btnClear.addEventListener('click', function () { if (document.getElementById('f-date')) document.getElementById('f-date').value = ''; if (document.getElementById('f-roll')) document.getElementById('f-roll').value = ''; if (document.getElementById('f-name')) document.getElementById('f-name').value = ''; fetchRows(); });
+      // If fragment was loaded with content already, fetch initial rows
+      // Don't call immediately here; let the fragment's own script or user action trigger it
+    }
+
+    // Ensure handlers are attached if the fragment is already present
+    attachAjaxFormHandlers();
+  </script>
+
+</body>
+</html>
