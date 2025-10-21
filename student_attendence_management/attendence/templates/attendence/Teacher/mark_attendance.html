@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Mark Attendance</title>
+    <style>
+        body { font-family: Arial, Helvetica, sans-serif; background: #f0e6f2; color: #222; }
+        .container { max-width: 980px; margin: 18px auto; background: #f7eaf6; padding: 18px; border-radius: 8px; }
+        h1 { text-align: center; margin-bottom: 8px; }
+        .controls { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .left-controls { display:flex; gap:12px; align-items:center }
+        select, input[type=date] { padding:6px 8px; }
+        table { width: 100%; border-collapse: collapse; background: white; }
+        th, td { border: 1px solid #ddd; padding: 8px; }
+        th { background: #f2dff0; }
+        .actions { margin-top: 10px; display:flex; gap:8px; justify-content:center }
+        .msg { margin-top: 10px; text-align:center }
+        .status-select { width:140px }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Mark Attendance</h1>
+
+        <div class="controls">
+            <div class="left-controls">
+                <label>Teacher Name
+                    <select id="teacher" name="teacher">
+                        <option value="">-- Select --</option>
+                        {% comment %} If you have a teachers list in context you can iterate here {% endcomment %}
+                    </select>
+                </label>
+            </div>
+
+            <div>
+                <label>Date <input type="date" id="attendance-date" value="{{ selected_date|default:'' }}" /></label>
+            </div>
+        </div>
+
+        <form id="attendance-form" onsubmit="return false;">
+            {% csrf_token %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Roll No</th>
+                        <th>Student Name</th>
+                        <th>Attendance Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in students_status %}
+                        {% with s=item.student %}
+                        <tr data-student-id="{{ s.id }}">
+                            <td>{{ s.roll_no }}</td>
+                            <td>{{ s.name }}</td>
+                            <td>{{ s.email }}</td>
+                            <td>
+                                <select class="status-select" data-student="{{ s.id }}">
+                                    <option value="Present" {% if item.status == 'Present' %}selected{% endif %}>Present</option>
+                                    <option value="Absent" {% if item.status == 'Absent' %}selected{% endif %}>Absent</option>
+                                </select>
+                            </td>
+                        </tr>
+                        {% endwith %}
+                    {% empty %}
+                        <tr><td colspan="4">No students found.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <div class="actions">
+                <button type="button" id="bulk-present">Mark All Present</button>
+                <button type="button" id="bulk-absent">Mark All Absent</button>
+                <button type="button" id="save-attendance">Save</button>
+            </div>
+
+            <div class="msg" id="form-message" aria-live="polite"></div>
+        </form>
+    </div>
+
+    <script>
+        // Read CSRF token inserted by {% csrf_token %}
+        function getCsrfToken() {
+            const el = document.querySelector('input[name="csrfmiddlewaretoken"]');
+            return el ? el.value : ''; 
+        }
+
+        function setAll(status) {
+            document.querySelectorAll('.status-select').forEach(s => s.value = status);
+        }
+
+        document.getElementById('bulk-present').addEventListener('click', function () { setAll('Present'); });
+        document.getElementById('bulk-absent').addEventListener('click', function () { setAll('Absent'); });
+
+        async function saveAttendance() {
+            const dateEl = document.getElementById('attendance-date');
+            const date = dateEl.value;
+            if (!date) {
+                document.getElementById('form-message').textContent = 'Please select a date.';
+                return;
+            }
+
+            const classId = (document.getElementById('class') && document.getElementById('class').value) || null;
+            // Build students array
+            const students = [];
+            document.querySelectorAll('tr[data-student-id]').forEach(row => {
+                const sid = parseInt(row.getAttribute('data-student-id'));
+                const sel = row.querySelector('.status-select');
+                const status = sel ? sel.value : 'Absent';
+                students.push({ student: sid, status: status });
+            });
+
+            const payload = { date: date, students: students };
+            if (classId) payload.class = classId;
+
+            const msgEl = document.getElementById('form-message');
+            msgEl.textContent = 'Saving...';
+
+            try {
+                const resp = await fetch('{% url "api_mark_attendance" %}', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken()
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await resp.json();
+                if (resp.ok && data && data.success) {
+                    msgEl.textContent = `Saved: ${data.saved} record(s).`;
+                } else {
+                    msgEl.textContent = 'Save failed: ' + (data.error || (data.errors && JSON.stringify(data.errors)) || resp.statusText);
+                }
+            } catch (err) {
+                msgEl.textContent = 'Network error: ' + err.message;
+                console.error(err);
+            }
+        }
+
+        document.getElementById('save-attendance').addEventListener('click', saveAttendance);
+    </script>
+</body>
+</html>
+            if (classId) payload.class = classId;
+
+            const msgEl = document.getElementById('form-message');
+            msgEl.textContent = 'Saving...';
+
+            try {
+                const resp = await fetch('{% url "api_mark_attendance" %}', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCsrfToken()
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await resp.json();
+                if (resp.ok && data && data.success) {
+                    msgEl.textContent = `Saved: ${data.saved} record(s).`;
+                } else {
+                    msgEl.textContent = 'Save failed: ' + (data.error || (data.errors && JSON.stringify(data.errors)) || resp.statusText);
+                }
+            } catch (err) {
+                msgEl.textContent = 'Network error: ' + err.message;
+                console.error(err);
+            }
+        }
+
+        document.getElementById('save-attendance').addEventListener('click', saveAttendance);
+    </script>
+</body>
+</html>
