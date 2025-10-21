@@ -34,13 +34,13 @@ def Login(request):
 
             if user.role == "admin":
                 messages.success(request, f"Welcome Admin {username}!")
-                return render(request, 'attendence/Admin/admin.html')
+                return redirect('admin')
             elif user.role == "student":
                 messages.success(request, f"Welcome Student {username}!")
-                return render(request, 'attendence/Student/student.html')
+                return redirect('student')
             elif user.role == "teacher":
                 messages.success(request, f"Welcome Teacher {username}!")
-                return render(request, 'attendence/Teacher/teacher.html')
+                return redirect('teacher')
             else:
                 messages.warning(request, "Unknown role, please contact admin.")
                 return render(request, 'attendence/login.html')
@@ -78,11 +78,23 @@ def add_student(request):
         if not request.session.get('custom_user_id'):
             return JsonResponse({'success': False, 'errors': {'__all__': 'Not authenticated'}}, status=401)
 
-        # Accept form-encoded or multipart form data
-        name = request.POST.get('name', '').strip()
-        roll_no = request.POST.get('roll_no', '').strip()
-        department = request.POST.get('department', '').strip()
-        email = request.POST.get('email', '').strip()
+        # Accept form-encoded/multipart or JSON payloads
+        if request.headers.get('Content-Type', '').startswith('application/json'):
+            try:
+                payload = json.loads(request.body.decode('utf-8'))
+            except Exception:
+                return JsonResponse({'success': False, 'errors': {'__all__': 'Invalid JSON payload'}}, status=400)
+            name = (payload.get('name') or '').strip()
+            roll_no = (payload.get('roll_no') or '').strip()
+            department = (payload.get('department') or '').strip()
+            email = (payload.get('email') or '').strip()
+            password = payload.get('password')
+        else:
+            name = request.POST.get('name', '').strip()
+            roll_no = request.POST.get('roll_no', '').strip()
+            department = request.POST.get('department', '').strip()
+            email = request.POST.get('email', '').strip()
+            password = request.POST.get('password')
 
         errors = {}
         if not name:
@@ -91,6 +103,10 @@ def add_student(request):
             errors['roll_no'] = 'Roll number is required.'
         if not email:
             errors['email'] = 'Email is required.'
+
+        # If password is not provided, use default placeholder
+        if not password:
+            password = 'change_me_123'
 
         # Basic validation: email uniqueness and roll_no uniqueness are enforced by model
         if errors:
@@ -108,7 +124,10 @@ def add_student(request):
                     username = f"{base_username}{suffix}"
                     suffix += 1
 
-                user = User.objects.create(username=username, password='change_me_123', role='student')
+                # NOTE: This project uses a custom simple User model (not Django's auth User).
+                # Store the provided password. For production, consider hashing or migrating
+                # to Django's auth system so passwords are stored securely.
+                user = User.objects.create(username=username, password=password, role='student')
 
                 student = Student.objects.create(
                     user=user,
@@ -337,8 +356,32 @@ def view_class(request):
     return render(request, 'attendence/Admin/class/view_class.html',{'classes':classes})
 
 
-def Students(req):
-    return render(req,'attendence/Student/student.html')
+def Students(request):
+    # Only allow access for logged-in custom student users
+    user_id = request.session.get('custom_user_id')
+    role = request.session.get('custom_user_role')
+    if not user_id or role != 'student':
+        messages.error(request, 'You must be logged in as a student to view this page.')
+        return redirect('login')
+
+    # Find Student linked to the custom User
+    student = Student.objects.filter(user__id=user_id).first()
+    if not student:
+        messages.error(request, 'Student profile not found. Please contact admin.')
+        return redirect('login')
+
+    # Optional date filter from querystring: accept YYYY-MM-DD
+    date_q = request.GET.get('date')
+    attendance_qs = Attendance.objects.filter(student=student).order_by('-date')
+    if date_q:
+        try:
+            date_obj = datetime.strptime(date_q, '%Y-%m-%d').date()
+            attendance_qs = attendance_qs.filter(date=date_obj)
+        except Exception:
+            # ignore bad date formats and show all
+            pass
+
+    return render(request, 'attendence/Student/student.html', {'attendance_rows': attendance_qs, 'student': student})
 
 def update_class(request, id):
     class_obj = get_object_or_404(Classes, id=id)
@@ -630,6 +673,52 @@ def view_attendance_api(request):
             'student_name': a.student.name,
             'status': a.status,
         })
+    return JsonResponse({'success': True, 'rows': rows})
+
+
+def student_attendance_api(request, student_id):
+    """Return attendance rows for a given student id.
+
+    - If the logged-in custom user is a student, they may only fetch their own records.
+    - Teachers and admins (by session role) may fetch any student's records.
+    """
+    if request.method != 'GET':
+        return JsonResponse({'success': False, 'error': 'GET required'}, status=405)
+
+    session_user_id = request.session.get('custom_user_id')
+    session_role = request.session.get('custom_user_role')
+    if not session_user_id:
+        return JsonResponse({'success': False, 'error': 'Not authenticated'}, status=401)
+
+    # If student role, ensure they only request their own student id
+    if session_role == 'student':
+        linked_student = Student.objects.filter(user__id=session_user_id).first()
+        if not linked_student or linked_student.id != student_id:
+            return JsonResponse({'success': False, 'error': 'Forbidden'}, status=403)
+
+    # At this point: authorized
+    qs = Attendance.objects.select_related('student').filter(student__id=student_id)
+
+    # Optional filters: date
+    date_q = request.GET.get('date')
+    if date_q:
+        try:
+            date_obj = datetime.strptime(date_q, '%Y-%m-%d').date()
+            qs = qs.filter(date=date_obj)
+        except Exception:
+            pass
+
+    rows = []
+    for a in qs.order_by('-date'):
+        rows.append({
+            'id': a.id,
+            'date': a.date.isoformat(),
+            'student_id': a.student.id,
+            'roll_no': a.student.roll_no,
+            'student_name': a.student.name,
+            'status': a.status,
+        })
+
     return JsonResponse({'success': True, 'rows': rows})
 
 

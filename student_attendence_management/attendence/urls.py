@@ -39,5 +39,6 @@ urlpatterns = [
     path('teacher/view-attendance/', views.view_attendance, name='view_attendance'),
     path('api/mark-attendance/', views.save_attendance_api, name='api_mark_attendance'),
     path('api/view-attendance/', views.view_attendance_api, name='api_view_attendance'),
+    path('api/student-attendance/<int:student_id>/', views.student_attendance_api, name='api_student_attendance'),
     # path('dashboard/', views.Dashboard, name='dashboard'),
 ]
